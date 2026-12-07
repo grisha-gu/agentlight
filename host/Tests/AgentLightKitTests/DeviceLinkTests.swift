@@ -31,9 +31,12 @@ private final class TestTransport: DeviceTransport {
     let name: String
     var onAttach: ((DeviceChannel) -> Void)?
     var onDetach: ((DeviceChannel) -> Void)?
+    var paused = false
     init(_ name: String) { self.name = name }
     func start() {}
     func stop() {}
+    func pause() { paused = true }
+    func resume() { paused = false }
 }
 
 final class DeviceLinkTests: XCTestCase {
@@ -129,6 +132,22 @@ final class DeviceLinkTests: XCTestCase {
         XCTAssertEqual(pressed, [])
         XCTAssertTrue(link.devices.isEmpty)
         XCTAssertTrue(link.isConnected)
+    }
+
+    func testSleepDarkensAndStopsLookingForDevicesUntilWake() {
+        let a = TestChannel("CDC", uid: "A")
+        cdc.onAttach?(a)
+        link.show(lights)
+        link.pause()
+        XCTAssertEqual(a.lastSetAll, [.off, .off, .off, .off])
+        XCTAssertTrue(hid.paused && cdc.paused)
+        link.pause()  // sleep again straight from a DarkWake
+        a.sent = []
+        link.show([.busy])
+        XCTAssertEqual(a.sent, [], "nothing goes to the device while asleep")
+        link.resume()
+        XCTAssertFalse(hid.paused || cdc.paused)
+        XCTAssertEqual(a.lastSetAll, [.busy, .off, .off, .off], "the state from sleep is shown on wake")
     }
 }
 

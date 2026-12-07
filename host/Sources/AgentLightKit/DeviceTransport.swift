@@ -15,6 +15,14 @@ public protocol DeviceTransport: AnyObject {
     var onDetach: ((DeviceChannel) -> Void)? { get set }
     func start()
     func stop()
+    /// Sleep: stop looking for devices, keep the open ones.
+    func pause()
+    func resume()
+}
+
+public extension DeviceTransport {
+    func pause() {}
+    func resume() {}
 }
 
 /// Heartbeat, resync and laying out slots across devices (docs/05-host-macos.md §5.8, docs/03-protocol.md §3.5).
@@ -137,6 +145,11 @@ public final class DeviceLink {
 
     public func start() {
         transports.forEach { $0.start() }
+        startHeartbeat()
+    }
+
+    private func startHeartbeat() {
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.heartbeat() }
         timer?.tolerance = 0.2  // lets macOS batch wakeups; the device waits 3 s for a PING
     }
@@ -170,14 +183,22 @@ public final class DeviceLink {
         for a in primaries { a.channel.send(cmd) }
     }
 
-    /// Sleep: turn everything off and stop sending PING — the hardware honestly stays dark.
+    /// Sleep: turn everything off, stop sending PING and looking for devices — the hardware honestly
+    /// stays dark, and DarkWakes with the lid closed don't run our timers.
     public func pause() {
+        guard !paused else { return }  // sleep again straight from a DarkWake
         broadcast(.setAll(Self.dark))
         paused = true
+        timer?.invalidate()
+        timer = nil
+        transports.forEach { $0.pause() }
     }
 
     public func resume() {
+        guard paused else { return }
         paused = false
+        transports.forEach { $0.resume() }
+        startHeartbeat()
         resync()
     }
 

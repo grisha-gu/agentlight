@@ -21,8 +21,18 @@ public final class CDCTransport: DeviceTransport {
 
     public func start() {
         scan()
+        scanTimer?.invalidate()
         scanTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.scan() }
         scanTimer?.tolerance = 0.5
+    }
+
+    public func pause() {
+        scanTimer?.invalidate()
+        scanTimer = nil
+    }
+
+    public func resume() {
+        start()
     }
 
     public func stop() {

@@ -77,23 +77,12 @@ final class Daemon {
         // after a daemon restart some agents from state.json may have died
         apply(allocator.sweep(config: config, now: Date(), isAlive: TerminalCapture.isAlive,
                               roles: roles()))
-        sweepTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let registry = ClaudeSessions.load()
-            self.apply(self.allocator.sweep(config: self.config, now: Date(), isAlive: TerminalCapture.isAlive,
-                                            roles: ClaudeCensus(registry: registry, listed: self.agentsList).roles()))
-            self.transcripts.sync(self.allocator.transcripts)  // a new session's file may appear after the hook
-            self.refreshAgentsListIfDue(registry)
-        }
-        sweepTimer?.tolerance = 1
-
+        startSweeping()
         refreshAgentsListIfDue(.load())
 
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            Log.info("sleep: turning traffic lights off")
-            self?.asleepSince = self?.asleepSince ?? Date()  // sleep from DarkWake — no wake in between
-            self?.link.pause()
+            self?.sleep()
         }
         // DarkWake → FullWake (USB woke it with the lid closed, then the lid was opened) arrives without
         // didWake — only the screens wake. Without a second observer the daemon stayed paused.
@@ -104,13 +93,38 @@ final class Daemon {
         transcripts.sync(allocator.transcripts)
     }
 
+    private func startSweeping() {
+        sweepTimer?.invalidate()
+        sweepTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.sweep() }
+        sweepTimer?.tolerance = 1
+    }
+
+    private func sweep(forceCensus: Bool = false) {
+        let registry = ClaudeSessions.load()
+        apply(allocator.sweep(config: config, now: Date(), isAlive: TerminalCapture.isAlive,
+                              roles: ClaudeCensus(registry: registry, listed: agentsList).roles()))
+        transcripts.sync(allocator.transcripts)  // a new session's file may appear after the hook
+        refreshAgentsListIfDue(registry, force: forceCensus)
+    }
+
+    /// Lid closed: lights off and no periodic work at all — not even in DarkWakes (Power Nap,
+    /// maintenance), which come with the lid closed and without didWake. Hooks still land in the state.
+    private func sleep() {
+        guard asleepSince == nil else { return }  // sleep from DarkWake — no wake in between
+        Log.info("sleep: turning traffic lights off, pausing checks")
+        asleepSince = Date()
+        sweepTimer?.invalidate()
+        sweepTimer = nil
+        link.pause()
+    }
+
     private func wake() {
         guard let since = asleepSince else { return }  // screens also wake without the Mac sleeping
         Log.info("wake: checking agent liveness")
         allocator.postpone(by: Date().timeIntervalSince(since))
         asleepSince = nil
-        apply(allocator.sweep(config: config, now: Date(), isAlive: TerminalCapture.isAlive,
-                              roles: roles()))
+        sweep(forceCensus: true)  // sessions may have ended or gone to the background while we slept
+        startSweeping()
         link.resume()
     }
 
@@ -125,10 +139,10 @@ final class Daemon {
         allocator.slots.compactMap(\.session) + allocator.overflow + allocator.background
     }
 
-    private func refreshAgentsListIfDue(_ registry: ClaudeSessions) {
+    private func refreshAgentsListIfDue(_ registry: ClaudeSessions, force: Bool = false) {
         let now = Date()
         let running = !trackedSessions.isEmpty || registry.entries.keys.contains(where: TerminalCapture.isAlive)
-        guard census.isDue(now: now, registry: registry, claudeRunning: running) else { return }
+        guard running, force || census.isDue(now: now, registry: registry, claudeRunning: running) else { return }
         census.started(now: now, registry: registry)
         censusQueue.async {
             let r = ClaudeAgentsList.fetch()

@@ -344,13 +344,17 @@ final class HIDTransport: DeviceTransport {
 
 ```swift
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification …)
-// → SET_ALL off, stop PING
+// → SET_ALL off; stop PING, the port scan and the 5 s sweep
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification …)
-// → re-enumerate the device, check every PID, full resync
+// (and screensDidWake: DarkWake → FullWake comes without didWake)
+// → re-enumerate the device, check every PID, `claude agents --json`, full resync
 ```
 
 Some agents may have died during sleep, so every slot gets a `kill(pid, 0)` check
-before anything lights up.
+before anything lights up. With the lid closed macOS still wakes the CPU now and then
+(DarkWake: Power Nap, maintenance) without sending didWake; the daemon runs no timers
+in those, so it does nothing until a real wake. Hooks that arrive meanwhile still
+update the state, which is shown on wake.
 
 ## 5.9. CLI
 
