@@ -155,8 +155,12 @@ claim(session_id, cwd, pid):
   process dies. The registry is re-read on every hook and in the 5-second sweep, which
   moves sessions between slots and `background` both ways.
 * **Cross-check against the public list.** The registry is an internal format and may
-  change in any release, so every 30 seconds the daemon also runs `claude agents
-  --json`, which the CLI documents for scripting. It lists exactly the real sessions
+  change in any release, so the daemon also runs `claude agents --json`, which the
+  CLI documents for scripting. Each run is a 120 MB process, so it is not on a timer:
+  the sweep starts one when the roles in the registry change (a file appeared or went
+  away, `kind`/`jobId`/`parkedJobId`/`spare` changed; at most every 10 s), otherwise
+  every 10 minutes, and never while no Claude Code process or tracked session is
+  alive. It lists exactly the real sessions
   (interactive, `-p`, background) and leaves out parked tabs and spares. Where both
   sources know a process and disagree, the public list wins, and the daemon logs a
   warning once (`agentlight doctor` runs the same check). The list is ignored for a

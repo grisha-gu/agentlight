@@ -2,8 +2,8 @@ import Foundation
 
 /// Public list of Claude Code sessions: `claude agents --json` (the help says "for scripting").
 /// It holds exactly the real sessions — interactive, `-p` and background; no shell tabs or agent view
-/// spares (checked on 2.1.316). One process per call (~0.3 s), so the snapshot is taken
-/// every half minute and serves as a cross-check for the internal `ClaudeSessions` registry.
+/// spares (checked on 2.1.316). One 120 MB process per call (~0.3 s CPU), so the snapshot is taken
+/// only when `CensusSchedule` says so and serves as a cross-check for the internal `ClaudeSessions` registry.
 public struct ClaudeAgentsList: Equatable, Sendable {
     public struct Item: Equatable, Sendable {
         public var pid: Int32
@@ -81,6 +81,44 @@ public struct ClaudeAgentsList: Equatable, Sendable {
             return found
         }
         return ClaudeSessions.load().entries.keys.lazy.compactMap(TerminalCapture.executablePath).first
+    }
+}
+
+/// When to take a `claude agents --json` snapshot. A fixed 30 s timer made AgentLight the top energy
+/// user on an idle laptop (a 120 MB process every half minute, around the clock, with no Claude Code
+/// running at all). So: right away when roles in the registry change (a session appeared or left,
+/// a tab went to the background, a spare got a job), otherwise rarely, and never without Claude Code.
+public struct CensusSchedule {
+    /// a role change is checked no sooner than this after the previous snapshot
+    public var minInterval: TimeInterval
+    /// while Claude Code runs, take a snapshot at least this often anyway (format-change watch)
+    public var maxInterval: TimeInterval
+    public private(set) var lastRun: Date?
+    private var lastRoles: [Int32: String]?
+
+    public init(minInterval: TimeInterval = 10, maxInterval: TimeInterval = 600) {
+        self.minInterval = minInterval
+        self.maxInterval = maxInterval
+    }
+
+    /// `claudeRunning` — there are live Claude Code processes or sessions known from hooks.
+    public func isDue(now: Date, registry: ClaudeSessions, claudeRunning: Bool) -> Bool {
+        guard claudeRunning else { return false }
+        guard let last = lastRun else { return true }
+        let since = now.timeIntervalSince(last)
+        return registry.rolesFingerprint != lastRoles ? since >= minInterval : since >= maxInterval
+    }
+
+    public mutating func started(now: Date, registry: ClaudeSessions) {
+        lastRun = now
+        lastRoles = registry.rolesFingerprint
+    }
+}
+
+extension ClaudeSessions {
+    /// What role decisions depend on. Without `status`/`updatedAt`: the CLI rewrites the file on every turn.
+    public var rolesFingerprint: [Int32: String] {
+        entries.mapValues { "\($0.kind ?? "")|\($0.jobId ?? "")|\($0.parkedJobId ?? "")|\($0.spare)" }
     }
 }
 

@@ -138,6 +138,7 @@ public final class DeviceLink {
     public func start() {
         transports.forEach { $0.start() }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.heartbeat() }
+        timer?.tolerance = 0.2  // lets macOS batch wakeups; the device waits 3 s for a PING
     }
 
     public func stop() {

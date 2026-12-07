@@ -101,4 +101,38 @@ final class ClaudeCensusTests: XCTestCase {
         XCTAssertTrue(c.isHidden(1))
         XCTAssertEqual(c.problems(among: [1]), [])
     }
+
+    // MARK: - CensusSchedule
+
+    func testScheduleNeverRunsWithoutClaude() {
+        let s = CensusSchedule()
+        XCTAssertFalse(s.isDue(now: t0, registry: registry(), claudeRunning: false))
+        XCTAssertTrue(s.isDue(now: t0, registry: registry(), claudeRunning: true), "first snapshot right away")
+    }
+
+    func testScheduleIgnoresStatusRewrites() {
+        var s = CensusSchedule()
+        s.started(now: t0, registry: registry(entry(1)))
+        // the CLI rewrites the file on every turn: the modification time moves, roles don't
+        let rewritten = registry(entry(1, modified: t0 + 30))
+        XCTAssertFalse(s.isDue(now: t0 + 30, registry: rewritten, claudeRunning: true))
+        XCTAssertFalse(s.isDue(now: t0 + 599, registry: rewritten, claudeRunning: true))
+        XCTAssertTrue(s.isDue(now: t0 + 600, registry: rewritten, claudeRunning: true), "rare safety-net snapshot")
+    }
+
+    func testScheduleReactsToRoleChanges() {
+        var s = CensusSchedule()
+        s.started(now: t0, registry: registry(entry(1)))
+        for changed in [registry(entry(1), entry(2)),                  // a session appeared
+                        registry(),                                    // it went away
+                        registry(entry(1, parked: "j9")),              // the tab went to the background
+                        registry(entry(1, kind: "bg", job: "j1"))] {
+            XCTAssertFalse(s.isDue(now: t0 + 5, registry: changed, claudeRunning: true), "not more often than 10 s")
+            XCTAssertTrue(s.isDue(now: t0 + 10, registry: changed, claudeRunning: true))
+        }
+        var spare = CensusSchedule()
+        spare.started(now: t0, registry: registry(entry(5, kind: "bg", job: "j5", spare: true)))
+        XCTAssertTrue(spare.isDue(now: t0 + 10, registry: registry(entry(5, kind: "bg", job: "j5")), claudeRunning: true),
+                      "the spare got a job")
+    }
 }

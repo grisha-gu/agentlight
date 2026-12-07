@@ -20,7 +20,7 @@ final class Daemon {
     private var agentsListFailure: String?
     private var reportedProblems: Set<String> = []
     private let censusQueue = DispatchQueue(label: "agentlight.census")
-    private var censusTimer: Timer?
+    private var census = CensusSchedule()
 
     /// temporary light override for the duration of `agentlight test`
     private var override: [LightState]?
@@ -79,15 +79,15 @@ final class Daemon {
                               roles: roles()))
         sweepTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self else { return }
+            let registry = ClaudeSessions.load()
             self.apply(self.allocator.sweep(config: self.config, now: Date(), isAlive: TerminalCapture.isAlive,
-                                            roles: roles()))
+                                            roles: ClaudeCensus(registry: registry, listed: self.agentsList).roles()))
             self.transcripts.sync(self.allocator.transcripts)  // a new session's file may appear after the hook
+            self.refreshAgentsListIfDue(registry)
         }
+        sweepTimer?.tolerance = 1
 
-        refreshAgentsList()
-        censusTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            self?.refreshAgentsList()
-        }
+        refreshAgentsListIfDue(.load())
 
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -121,7 +121,15 @@ final class Daemon {
         ClaudeCensus(registry: .load(), listed: agentsList).roles()
     }
 
-    private func refreshAgentsList() {
+    private var trackedSessions: [SessionRecord] {
+        allocator.slots.compactMap(\.session) + allocator.overflow + allocator.background
+    }
+
+    private func refreshAgentsListIfDue(_ registry: ClaudeSessions) {
+        let now = Date()
+        let running = !trackedSessions.isEmpty || registry.entries.keys.contains(where: TerminalCapture.isAlive)
+        guard census.isDue(now: now, registry: registry, claudeRunning: running) else { return }
+        census.started(now: now, registry: registry)
         censusQueue.async {
             let r = ClaudeAgentsList.fetch()
             DispatchQueue.main.async { [weak self] in self?.gotAgentsList(r) }
@@ -142,8 +150,7 @@ final class Daemon {
         }
         let registry = ClaudeSessions.load()
         let census = ClaudeCensus(registry: registry, listed: agentsList)
-        let sessions = allocator.slots.compactMap(\.session) + allocator.overflow + allocator.background
-        let problems = Set(census.problems(among: sessions.compactMap(\.claudePid)))
+        let problems = Set(census.problems(among: trackedSessions.compactMap(\.claudePid)))
         let version = registry.entries.values
             .max { ($0.modifiedAt ?? .distantPast) < ($1.modifiedAt ?? .distantPast) }?.version ?? "?"
         for p in problems.subtracting(reportedProblems).sorted() {
