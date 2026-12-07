@@ -1,8 +1,8 @@
 # Source of Casks/agentlight.rb in grisha-gu/homebrew-tap.
 # The release workflow rewrites `version` and `sha256` and pushes it to the tap.
 cask "agentlight" do
-  version "0.3.1"
-  sha256 "6243c0a2716b420615278a4038906493b3fcc45ed4e7483353620ca1c09253c0"
+  version "0.3.2"
+  sha256 "bf75988d75bc516d3c7ba8fd5e09d3844de8a3e456d3cafff5b3d167489c2e3b"
 
   url "https://github.com/grisha-gu/agentlight/releases/download/v#{version}/AgentLight-#{version}.zip"
   name "AgentLight"
