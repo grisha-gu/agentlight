@@ -77,5 +77,5 @@ public struct ControlReply: Codable, Sendable {
 }
 
 public enum AgentLightVersion {
-    public static let string = "0.4.0"
+    public static let string = "0.5.0"
 }
