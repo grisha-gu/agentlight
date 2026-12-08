@@ -29,6 +29,8 @@ public struct Config: Codable, Equatable, Sendable {
     /// `/dev/cu.usbmodem…` for the CDC transport; nil — autodetect
     public var cdcPort: String?
     public var menuBarIcon = MenuBarIconStyle.auto
+    /// where new windows open: an agent from an empty slot, `claude attach`, `claude --resume`
+    public var terminalApp = TerminalApp.terminal
 
     public static let slotCountRange = 1...16
 
@@ -46,6 +48,7 @@ public struct Config: Codable, Equatable, Sendable {
         case terminalFocusOrder = "terminal_focus_order"
         case cdcPort = "cdc_port"
         case menuBarIcon = "menu_bar_icon"
+        case terminalApp = "terminal_app"
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,6 +69,7 @@ public struct Config: Codable, Equatable, Sendable {
         cdcPort = try c.decodeIfPresent(String.self, forKey: .cdcPort)
         // an unknown value (a typo, a newer version's style) falls back to the default
         menuBarIcon = (try? c.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIcon)) ?? d.menuBarIcon
+        terminalApp = (try? c.decodeIfPresent(TerminalApp.self, forKey: .terminalApp)) ?? d.terminalApp
     }
 
     /// Slot pinned to cwd or its nearest ancestor.

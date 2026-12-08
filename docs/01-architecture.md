@@ -173,7 +173,7 @@ claim(session_id, cwd, pid):
   directory, which is how to rehearse a format change.
 * **The focus button for a background session** resolves its tab at press time: a
   live `claude attach <id>` on that job, otherwise the parked tab it came from (most
-  likely still showing it), otherwise a new Terminal window with `claude attach <id>`.
+  likely still showing it), otherwise a new window with `claude attach <id>` in the `terminal_app`.
   A second `attach` only mirrors the session, it does not take it over.
 * `release(slot)` happens on `SessionEnd`, on a liveness check (`kill(pid, 0)`
   every 5 s), or on a TTL (no events for 8 hours). The TTL only applies to sessions
@@ -206,6 +206,7 @@ claim(session_id, cwd, pid):
   "idle_pulse": false,
   "empty_slot_button_launches": "~/projects",
   "terminal_focus_order": ["tmux", "native", "new_window"],
+  "terminal_app": "terminal",
   "menu_bar_icon": "auto"
 }
 ```
@@ -220,6 +221,12 @@ overflow.
 `menu_bar_icon` is how the menu bar icon draws its lights (also in **Settings…**):
 `auto` (default) puts each group of four on a dark rounded plate when the menu bar
 shows black icons, `plain` never does, `plates` always does.
+
+`terminal_app` is where new windows open (also in **Settings…**): an agent from an
+empty slot's button, `claude attach` for a background session without a tab, and
+`claude --resume` for a dead agent. `terminal` (default), `ghostty` or `iterm`. Focusing
+an existing agent always uses the terminal it runs in
+([§5.6](05-host-macos.md#56-focusing-the-window-on-a-button-press)).
 
 ## 1.5. Two-level watchdog
 

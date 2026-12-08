@@ -73,10 +73,28 @@ agentlight install-hooks       # add hooks to ~/.claude/settings.json (existing 
 agentlight doctor
 ```
 
-Then start `claude` in Terminal.app: the menu bar shows its light. With the device
+Then start `claude` in a terminal: the menu bar shows its light. With the device
 plugged in, the same state appears on the device.
 
 To build the device, start with [docs/06-assembly.md](docs/06-assembly.md).
+
+## Supported terminals
+
+The button finds the agent by its tty, so it brings the exact tab (and split) to the
+front, not just the terminal app. tmux works on top of any of them.
+
+| Terminal | Focus from a button | New windows |
+|---|---|---|
+| Terminal.app | the agent's tab | ✓ |
+| [Ghostty](https://ghostty.org) 1.3+ | the agent's tab and split | ✓ |
+| [iTerm2](https://iterm2.com) | the agent's tab and split | ✓ |
+| others (VS Code, Cursor, Zed, WezTerm, kitty…) | the app is brought to the front | — |
+
+New windows are where the button of an empty light starts a new agent, and where a
+background session without a tab opens with `claude attach`. Choose the terminal for
+them in **Settings…** (`terminal_app` in the config; Terminal.app by default). macOS
+asks for the Automation permission separately for each terminal on the first press;
+`agentlight doctor` shows them all. Details: [docs/05-host-macos.md §5.6](docs/05-host-macos.md#56-focusing-the-window-on-a-button-press).
 
 ## Documentation
 

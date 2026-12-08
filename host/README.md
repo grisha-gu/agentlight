@@ -68,9 +68,9 @@ macOS permissions are bound to the signature and the bundle id
 (`dev.grisha-gu.agentlight`); if either changes, Automation has to be granted again.
 `agentlight doctor` shows the permission state.
 
-* On the first focus button press macOS asks "AgentLight wants to control Terminal" →
-  **Allow**. If it was denied: System Settings → Privacy & Security → Automation →
-  AgentLight → Terminal.
+* On the first focus button press macOS asks "AgentLight wants to control Terminal"
+  (or Ghostty, iTerm2 — each terminal is asked for separately) → **Allow**. If it was
+  denied: System Settings → Privacy & Security → Automation → AgentLight → the terminal.
 * A self-signed "AgentLight Dev" certificate (for your own Mac only): Keychain Access →
   Certificate Assistant → Create a Certificate, type "Code Signing".
 

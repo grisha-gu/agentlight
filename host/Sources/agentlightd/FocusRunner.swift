@@ -8,8 +8,9 @@ final class FocusRunner {
     /// under launchd PATH is minimal — find tmux ourselves
     private static let tmuxCandidates = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"]
 
-    func focus(_ s: SessionRecord, order: [String], done: @escaping (String) -> Void) {
-        let steps = TerminalFocus.plan(for: s, order: order, isAlive: TerminalCapture.isAlive)
+    /// `app` — where a new window opens if the agent is dead (config `terminal_app`).
+    func focus(_ s: SessionRecord, order: [String], app: TerminalApp, done: @escaping (String) -> Void) {
+        let steps = TerminalFocus.plan(for: s, order: order, newWindowApp: app, isAlive: TerminalCapture.isAlive)
         let name = s.projectName
         queue.async {
             let result = Self.run(steps)
@@ -18,20 +19,20 @@ final class FocusRunner {
         }
     }
 
-    func launch(cwd: String, slot: Int) {
+    func launch(cwd: String, slot: Int, app: TerminalApp) {
         let cmd = TerminalFocus.launchCommand(cwd: cwd, slot: slot)
         queue.async {
-            let r = Self.osascript(TerminalFocus.terminalRunScript, [cmd])
-            Log.info("new agent in slot \(slot) (\(cwd)): \(r.ok ? "ok" : r.output)")
+            let r = Self.osascript(app, app.runScript, [cmd])
+            Log.info("new agent in slot \(slot) (\(cwd)) in \(app.displayName): \(r.ok ? "ok" : r.output)")
         }
     }
 
     /// A background session no tab is showing: `claude attach` in a new window.
     /// A second screen on the same session is safe — attach only shows it, doesn't take it over.
-    func attach(job: String, cwd: String?, name: String, done: @escaping (String) -> Void) {
+    func attach(job: String, cwd: String?, name: String, app: TerminalApp, done: @escaping (String) -> Void) {
         let cmd = TerminalFocus.attachCommand(cwd: cwd, job: job)
         queue.async {
-            let r = Self.osascript(TerminalFocus.terminalRunScript, [cmd])
+            let r = Self.osascript(app, app.runScript, [cmd])
             let result = r.ok ? "background session without a window — opened claude attach \(job)" : "attach: \(r.output)"
             Log.info("focus \(name): \(result)")
             DispatchQueue.main.async { done(result) }
@@ -51,16 +52,25 @@ final class FocusRunner {
                 }
                 clientTTY = tty
                 log.append("tmux: \(pane) → client \(tty)")
-            case .terminalTab(let tty):
+            case .tab(let app, let tty):
                 guard let tty = clientTTY ?? tty else { continue }
-                let r = osascript(TerminalFocus.terminalTabScript, [tty])
-                if r.ok && r.output == "ok" { return (log + ["Terminal: tab \(tty)"]).joined(separator: "; ") }
-                log.append("Terminal: \(r.output.isEmpty ? "error" : r.output) (\(tty))")
+                // osascript would launch a terminal that isn't running just to search it
+                guard isRunning(app.bundleId) else {
+                    log.append("\(app.displayName) not running")
+                    continue
+                }
+                let r = osascript(app, app.focusScript, [tty])
+                if r.ok && r.output == "ok" { return (log + ["\(app.displayName): tab \(tty)"]).joined(separator: "; ") }
+                log.append("\(app.displayName): \(r.output.isEmpty ? "error" : r.output) (\(tty))")
+                // scripting refused (no permission, Ghostty's macos-applescript = false) — at least the app
+                if !r.ok, activate(app.bundleId) {
+                    return (log + ["brought \(app.displayName) to front"]).joined(separator: "; ")
+                }
             case .activateApp(let bundleId):
                 if activate(bundleId) { return (log + ["brought \(bundleId) to front"]).joined(separator: "; ") }
                 log.append("\(bundleId) not running")
-            case .resume(let cwd, let sid):
-                let r = osascript(TerminalFocus.terminalRunScript, [TerminalFocus.resumeCommand(cwd: cwd, sessionId: sid)])
+            case .resume(let app, let cwd, let sid):
+                let r = osascript(app, app.runScript, [TerminalFocus.resumeCommand(cwd: cwd, sessionId: sid)])
                 if r.ok { return (log + ["agent is dead — opened claude --resume"]).joined(separator: "; ") }
                 log.append("resume: \(r.output)")
             }
@@ -81,9 +91,13 @@ final class FocusRunner {
             .first { $0.count == 2 && $0[1] == session }?[0]
     }
 
+    private static func isRunning(_ bundleId: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
+    }
+
     private static func activate(_ bundleId: String) -> Bool {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId),
-              !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty else { return false }
+              isRunning(bundleId) else { return false }
         let sem = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var ok = false
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { app, _ in
@@ -94,10 +108,10 @@ final class FocusRunner {
         return ok
     }
 
-    private static func osascript(_ script: String, _ args: [String]) -> (ok: Bool, output: String) {
+    private static func osascript(_ app: TerminalApp, _ script: String, _ args: [String]) -> (ok: Bool, output: String) {
         let r = exec("/usr/bin/osascript", ["-"] + args, stdin: script)
         if !r.ok, r.output.contains("-1743") {
-            Log.warn("no Automation → Terminal permission: System Settings → Privacy & Security → Automation → AgentLight")
+            Log.warn("no Automation → \(app.displayName) permission: System Settings → Privacy & Security → Automation → AgentLight")
         }
         return r
     }

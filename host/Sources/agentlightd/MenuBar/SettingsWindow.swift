@@ -16,12 +16,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         model.onPick = { [weak self] dir in self?.setLaunchDir(dir) }
         model.onSlotCount = { [weak self] n in self?.setSlotCount(n) }
         model.onIconStyle = { [weak self] style in self?.setIconStyle(style) }
+        model.onTerminalApp = { [weak self] app in self?.setTerminalApp(app) }
     }
 
     func show() {
         model.launchDir = daemon.config.emptySlotButtonLaunches
         model.slotCount = daemon.config.slotCount
         model.iconStyle = daemon.config.menuBarIcon
+        model.terminalApp = daemon.config.terminalApp
+        model.terminals = TerminalApp.allCases.filter {
+            $0 == daemon.config.terminalApp || NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil
+        }
         model.recent = recentProjectDirs()
         if window == nil {
             let host = NSHostingController(rootView: SettingsView(model: model))
@@ -87,6 +92,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         model.iconStyle = daemon.config.menuBarIcon
     }
 
+    private func setTerminalApp(_ app: TerminalApp) {
+        let reply = daemon.updateConfig { $0.terminalApp = app }
+        model.error = reply.ok ? nil : reply.message
+        model.terminalApp = daemon.config.terminalApp
+    }
+
     /// Folders of the agents currently in slots — a quick pick without a dialog.
     private func recentProjectDirs() -> [String] {
         var seen = Set<String>()
@@ -106,6 +117,9 @@ final class SettingsModel: ObservableObject {
     @Published var recent: [String] = []
     @Published var slotCount = Config().slotCount
     @Published var iconStyle = Config().menuBarIcon
+    @Published var terminalApp = Config().terminalApp
+    /// installed ones, plus the chosen one even if it is gone
+    @Published var terminals: [TerminalApp] = [.terminal]
     @Published var error: String?
 
     var onChooseLaunchDir: () -> Void = {}
@@ -113,6 +127,7 @@ final class SettingsModel: ObservableObject {
     var onPick: (String) -> Void = { _ in }
     var onSlotCount: (Int) -> Void = { _ in }
     var onIconStyle: (MenuBarIconStyle) -> Void = { _ in }
+    var onTerminalApp: (TerminalApp) -> Void = { _ in }
 }
 
 struct SettingsView: View {
@@ -157,6 +172,12 @@ struct SettingsView: View {
                 .padding(.top, 8)
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
+                    Picker("Terminal", selection: Binding(get: { model.terminalApp }, set: { model.onTerminalApp($0) })) {
+                        ForEach(model.terminals, id: \.self) { app in
+                            Text(verbatim: app.displayName).tag(app)
+                        }
+                    }
+                    .fixedSize()
                     HStack {
                         Image(systemName: "folder")
                             .foregroundStyle(.secondary)
@@ -184,7 +205,7 @@ struct SettingsView: View {
                 }
                 .padding(6)
             }
-            Text("The button under an empty traffic light opens a Terminal window and runs `claude` in this folder.")
+            Text("The button under an empty traffic light opens a window of this terminal and runs `claude` in this folder. Background sessions without a tab open there too.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

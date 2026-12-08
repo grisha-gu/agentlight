@@ -1,6 +1,56 @@
 import CoreServices
 import Foundation
 
+/// A terminal application AgentLight can script: find the agent's tab by tty, open a new window.
+public enum TerminalApp: String, Codable, CaseIterable, Sendable {
+    case terminal, ghostty, iterm
+
+    public var bundleId: String {
+        switch self {
+        case .terminal: "com.apple.Terminal"
+        case .ghostty: "com.mitchellh.ghostty"
+        case .iterm: "com.googlecode.iterm2"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .terminal: "Terminal"
+        case .ghostty: "Ghostty"
+        case .iterm: "iTerm2"
+        }
+    }
+
+    /// By `__CFBundleIdentifier`, else by `TERM_PROGRAM`.
+    public static func from(bundleId: String?, termProgram: String?) -> TerminalApp? {
+        if let bundleId { return allCases.first { $0.bundleId == bundleId } }
+        switch termProgram {
+        case "Apple_Terminal": return .terminal
+        case "ghostty": return .ghostty
+        case "iTerm.app": return .iterm
+        default: return nil
+        }
+    }
+
+    /// argv: tty → "ok" or "notfound"
+    public var focusScript: String {
+        switch self {
+        case .terminal: TerminalFocus.terminalTabScript
+        case .ghostty: TerminalFocus.ghosttyFocusScript
+        case .iterm: TerminalFocus.itermFocusScript
+        }
+    }
+
+    /// argv: a shell command to run in a new window
+    public var runScript: String {
+        switch self {
+        case .terminal: TerminalFocus.terminalRunScript
+        case .ghostty: TerminalFocus.ghosttyRunScript
+        case .iterm: TerminalFocus.itermRunScript
+        }
+    }
+}
+
 /// Focusing the agent's terminal from a button, docs/05-host-macos.md §5.6.
 /// Only decisions and script texts here; process launching lives in the daemon (FocusRunner).
 public enum TerminalFocus {
@@ -8,17 +58,17 @@ public enum TerminalFocus {
     public enum Step: Equatable, Sendable {
         /// switch tmux window/pane; outputs the client tty to look the tab up by
         case tmux(pane: String, socket: String?)
-        /// Terminal.app: tab by tty
-        case terminalTab(tty: String?)
+        /// a scriptable terminal: the tab (in Ghostty and iTerm2 also the split) by tty
+        case tab(app: TerminalApp, tty: String?)
         /// terminal without scripting: just bring the app to the front
         case activateApp(bundleId: String)
         /// the agent is dead and there's no tab — open `claude --resume` in a new window
-        case resume(cwd: String, sessionId: String)
+        case resume(app: TerminalApp, cwd: String, sessionId: String)
     }
 
-    public static let terminalBundleId = "com.apple.Terminal"
-
-    public static func plan(for s: SessionRecord, order: [String], isAlive: (Int32) -> Bool) -> [Step] {
+    /// `newWindowApp` — where `new_window` opens `claude --resume` (config `terminal_app`).
+    public static func plan(for s: SessionRecord, order: [String], newWindowApp: TerminalApp = .terminal,
+                            isAlive: (Int32) -> Bool) -> [Step] {
         let t = s.terminal
         var steps: [Step] = []
         for name in order {
@@ -26,16 +76,18 @@ public enum TerminalFocus {
             case "tmux":
                 if let pane = t?.tmuxPane { steps.append(.tmux(pane: pane, socket: t?.tmuxSocket)) }
             case "native":
-                let app = t?.appBundleId ?? (t?.termProgram == "Apple_Terminal" ? terminalBundleId : nil)
-                if app == terminalBundleId || (app == nil && t?.tty != nil) {
-                    steps.append(.terminalTab(tty: t?.tty))
-                } else if let app {
-                    steps.append(.activateApp(bundleId: app))
+                if let app = TerminalApp.from(bundleId: t?.appBundleId, termProgram: t?.termProgram) {
+                    steps.append(.tab(app: app, tty: t?.tty))
+                } else if let bundleId = t?.appBundleId {
+                    steps.append(.activateApp(bundleId: bundleId))
+                } else if t?.tty != nil {
+                    // terminal unknown: ask every running one for the tty
+                    steps += TerminalApp.allCases.map { .tab(app: $0, tty: t?.tty) }
                 }
             case "new_window":
                 // don't spawn a second `--resume` of a live agent — only if the process is definitely dead
                 let dead = s.claudePid.map { !isAlive($0) } ?? false
-                if dead, let cwd = s.cwd { steps.append(.resume(cwd: cwd, sessionId: s.sessionId)) }
+                if dead, let cwd = s.cwd { steps.append(.resume(app: newWindowApp, cwd: cwd, sessionId: s.sessionId)) }
             default:
                 continue
             }
@@ -94,19 +146,83 @@ public enum TerminalFocus {
     end run
     """
 
-    /// Automation → Terminal permission of the current process, without a TCC dialog.
+    /// Ghostty 1.3+ (`macos-applescript = true`, the default). Every split is a `terminal` with its own tty;
+    /// `focus` selects its tab and brings the window to the front.
+    public static let ghosttyFocusScript = """
+    on run argv
+      set theTTY to item 1 of argv
+      tell application id "com.mitchellh.ghostty"
+        repeat with t in terminals
+          if tty of t is theTTY then
+            focus t
+            activate
+            return "ok"
+          end if
+        end repeat
+      end tell
+      return "notfound"
+    end run
+    """
+
+    /// `initial input` types the command into the user's login shell, like `do script` in Terminal
+    /// (`command` would skip the shell's rc files, and with them the PATH to `claude`).
+    public static let ghosttyRunScript = """
+    on run argv
+      tell application id "com.mitchellh.ghostty"
+        new window with configuration {initial input:(item 1 of argv) & linefeed}
+        activate
+      end tell
+      return "ok"
+    end run
+    """
+
+    /// iTerm2: windows → tabs → sessions (splits), each session has a tty. Not checked live.
+    public static let itermFocusScript = """
+    on run argv
+      set theTTY to item 1 of argv
+      tell application id "com.googlecode.iterm2"
+        repeat with w in windows
+          repeat with t in tabs of w
+            repeat with s in sessions of t
+              if tty of s is theTTY then
+                select w
+                select t
+                select s
+                activate
+                return "ok"
+              end if
+            end repeat
+          end repeat
+        end repeat
+      end tell
+      return "notfound"
+    end run
+    """
+
+    public static let itermRunScript = """
+    on run argv
+      tell application id "com.googlecode.iterm2"
+        set w to (create window with default profile)
+        tell current session of w to write text (item 1 of argv)
+        activate
+      end tell
+      return "ok"
+    end run
+    """
+
+    /// Automation → <terminal> permission of the current process, without a TCC dialog.
     /// Only meaningful in the daemon: a CLI run from a terminal would check the terminal's own rights.
     public enum Automation: String, Codable, Sendable {
         case granted, denied
         /// no dialog yet — it will appear on the first press
         case notAsked
-        /// Terminal isn't running — TCC doesn't answer about an app that isn't running
+        /// the terminal isn't running — TCC doesn't answer about an app that isn't running
         case unknown
     }
 
-    public static func automationStatus() -> Automation {
+    public static func automationStatus(for app: TerminalApp) -> Automation {
         var target = AEAddressDesc()
-        let id = Array(terminalBundleId.utf8)
+        let id = Array(app.bundleId.utf8)
         guard AECreateDesc(DescType(typeApplicationBundleID), id, id.count, &target) == noErr else { return .unknown }
         defer { AEDisposeDesc(&target) }
         switch AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false) {

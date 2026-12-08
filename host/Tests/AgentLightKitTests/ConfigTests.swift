@@ -59,4 +59,12 @@ final class ConfigTests: XCTestCase {
         try Data(#"{"menu_bar_icon": "neon"}"#.utf8).write(to: url)
         XCTAssertEqual(try Config.load(from: url).menuBarIcon, .auto)
     }
+
+    func testTerminalApp() throws {
+        XCTAssertEqual(Config().terminalApp, .terminal)
+        try Data(#"{"terminal_app": "ghostty"}"#.utf8).write(to: url)
+        XCTAssertEqual(try Config.load(from: url).terminalApp, .ghostty)
+        try Data(#"{"terminal_app": "alacritty"}"#.utf8).write(to: url)
+        XCTAssertEqual(try Config.load(from: url).terminalApp, .terminal)
+    }
 }

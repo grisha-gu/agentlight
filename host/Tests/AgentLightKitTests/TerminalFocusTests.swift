@@ -14,26 +14,65 @@ final class TerminalFocusTests: XCTestCase {
 
     func testTerminalAppByTTY() {
         let s = session(TerminalRef(termProgram: "Apple_Terminal", appBundleId: "com.apple.Terminal", tty: "/dev/ttys004"))
-        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.terminalTab(tty: "/dev/ttys004")])
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.tab(app: .terminal, tty: "/dev/ttys004")])
+    }
+
+    func testGhosttyByTTY() {
+        let byBundle = session(TerminalRef(termProgram: "ghostty", appBundleId: "com.mitchellh.ghostty", tty: "/dev/ttys001"))
+        XCTAssertEqual(TerminalFocus.plan(for: byBundle, order: order) { _ in true }, [.tab(app: .ghostty, tty: "/dev/ttys001")])
+        let byTermProgram = session(TerminalRef(termProgram: "ghostty", tty: "/dev/ttys001"))
+        XCTAssertEqual(TerminalFocus.plan(for: byTermProgram, order: order) { _ in true }, [.tab(app: .ghostty, tty: "/dev/ttys001")])
+    }
+
+    func testITermByTTY() {
+        let s = session(TerminalRef(termProgram: "iTerm.app", appBundleId: "com.googlecode.iterm2",
+                                    itermSessionId: "w0t1p0:ABC", tty: "/dev/ttys002"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.tab(app: .iterm, tty: "/dev/ttys002")])
     }
 
     func testTmuxGoesFirstThenTerminalTab() {
         let s = session(TerminalRef(termProgram: "tmux", appBundleId: "com.apple.Terminal", tmuxPane: "%3",
                                     tmuxSocket: "/tmp/tmux-501/default", tty: "/dev/ttys009"))
         XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true },
-                       [.tmux(pane: "%3", socket: "/tmp/tmux-501/default"), .terminalTab(tty: "/dev/ttys009")])
+                       [.tmux(pane: "%3", socket: "/tmp/tmux-501/default"), .tab(app: .terminal, tty: "/dev/ttys009")])
     }
 
-    func testOtherTerminalIsJustActivated() {
-        let s = session(TerminalRef(termProgram: "ghostty", appBundleId: "com.mitchellh.ghostty", tty: "/dev/ttys001"))
-        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.activateApp(bundleId: "com.mitchellh.ghostty")])
+    /// Under tmux TERM_PROGRAM is "tmux", but __CFBundleIdentifier still names the terminal.
+    func testTmuxInGhostty() {
+        let s = session(TerminalRef(termProgram: "tmux", appBundleId: "com.mitchellh.ghostty", tmuxPane: "%1", tty: "/dev/ttys003"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true },
+                       [.tmux(pane: "%1", socket: nil), .tab(app: .ghostty, tty: "/dev/ttys003")])
+    }
+
+    func testUnscriptableTerminalIsJustActivated() {
+        let s = session(TerminalRef(termProgram: "vscode", appBundleId: "com.microsoft.VSCode", tty: "/dev/ttys001"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.activateApp(bundleId: "com.microsoft.VSCode")])
+    }
+
+    func testUnknownTerminalWithTTYAsksEveryApp() {
+        let s = session(TerminalRef(tty: "/dev/ttys008"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true },
+                       TerminalApp.allCases.map { .tab(app: $0, tty: "/dev/ttys008") })
     }
 
     func testResumeOnlyWhenAgentIsDead() {
         let s = session(TerminalRef(appBundleId: "com.apple.Terminal", tty: "/dev/ttys004"))
         XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in false },
-                       [.terminalTab(tty: "/dev/ttys004"), .resume(cwd: "/p/it's", sessionId: "sid")])
+                       [.tab(app: .terminal, tty: "/dev/ttys004"), .resume(app: .terminal, cwd: "/p/it's", sessionId: "sid")])
         XCTAssertEqual(TerminalFocus.plan(for: session(nil, pid: nil), order: order) { _ in false }, [])
+    }
+
+    func testResumeOpensInConfiguredTerminal() {
+        let s = session(TerminalRef(appBundleId: "com.apple.Terminal", tty: "/dev/ttys004"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order, newWindowApp: .ghostty) { _ in false }.last,
+                       .resume(app: .ghostty, cwd: "/p/it's", sessionId: "sid"))
+    }
+
+    func testTerminalAppFrom() {
+        XCTAssertEqual(TerminalApp.from(bundleId: "com.googlecode.iterm2", termProgram: "tmux"), .iterm)
+        XCTAssertEqual(TerminalApp.from(bundleId: nil, termProgram: "Apple_Terminal"), .terminal)
+        XCTAssertNil(TerminalApp.from(bundleId: "dev.zed.Zed", termProgram: "zed"))
+        XCTAssertNil(TerminalApp.from(bundleId: nil, termProgram: "WezTerm"))
     }
 
     func testShellQuoting() {

@@ -305,17 +305,21 @@ func doctor() {
     print("ℹ️  CDC ports: \(ports.isEmpty ? "none" : ports.map { "/dev/" + $0 }.joined(separator: ", "))")
     print("ℹ️  CLI: \(cliPath)")
     claudeRegistryCheck(check)
-    switch st?.automation {
-    case .granted:
-        check(true, "Automation → Terminal allowed (focus from a button)", "")
-    case .denied:
-        check(false, "", "Automation → Terminal denied — System Settings → Privacy & Security → Automation → AgentLight → Terminal")
-    case .notAsked:
-        print("ℹ️  Automation → Terminal not asked yet — press a device button or `agentlight focus 0` and allow it")
-    case .unknown:
-        print("ℹ️  Automation → Terminal can't be checked: Terminal isn't running")
-    case nil:
-        break  // daemon doesn't respond, or it's an old one
+    print("ℹ️  new windows open in \(config.terminalApp.displayName) (terminal_app)")
+    // nil: daemon doesn't respond, or it's an old one
+    for app in TerminalApp.allCases {
+        guard let status = st?.automation?[app.rawValue] else { continue }
+        let name = app.displayName
+        switch status {
+        case .granted:
+            check(true, "Automation → \(name) allowed (focus from a button)", "")
+        case .denied:
+            check(false, "", "Automation → \(name) denied — System Settings → Privacy & Security → Automation → AgentLight → \(name)")
+        case .notAsked:
+            print("ℹ️  Automation → \(name) not asked yet — press the button of an agent in \(name) and allow it")
+        case .unknown:
+            print("ℹ️  Automation → \(name) can't be checked: \(name) isn't running")
+        }
     }
     exit(problems == 0 ? 0 : 1)
 }

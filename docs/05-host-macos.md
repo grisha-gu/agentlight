@@ -217,18 +217,24 @@ A chain of strategies; the first one that succeeds wins. The order is set by
 
 ### 1. `tmux` (if `TMUX_PANE` is set)
 
-Switch the tmux window and pane, then focus the client's Terminal.app tab with
-strategy 2:
+Switch the tmux window and pane, then focus the tab of the tmux client with
+strategy 2 (by the client's tty):
 
 ```bash
 tmux select-window -t "$TMUX_PANE"
 tmux select-pane  -t "$TMUX_PANE"
 ```
 
-### 2. `native` — Terminal.app
+### 2. `native` — the agent's terminal
 
-Terminal.app is fully scriptable and can find a tab by tty, so the button focuses the
-exact tab, not just the window:
+The terminal comes from `__CFBundleIdentifier` (it survives tmux), else from
+`TERM_PROGRAM`. Terminal.app, Ghostty and iTerm2 are scriptable and can find a tab by
+tty, so the button focuses the exact tab (in Ghostty and iTerm2 also the split), not
+just the window. If the terminal isn't running, the step is skipped: osascript would
+launch it just to search it. If its scripting refuses (no Automation permission,
+Ghostty's `macos-applescript = false`), the terminal is only brought to the front.
+
+#### Terminal.app
 
 ```applescript
 on run argv
@@ -259,18 +265,47 @@ single `tab`** (two physical windows can show up as five `windows` with identica
 1` then switches to the right tab within the group. Classic tabs (several `tabs` in
 one window) are covered by `set selected tab`.
 
-For other terminals, `native` just brings the terminal application to the front.
+#### Ghostty (1.3+)
+
+Every split is a `terminal` element of the application with its own `tty`; `focus`
+selects its tab and brings the window to the front:
+
+```applescript
+tell application id "com.mitchellh.ghostty"
+  repeat with t in terminals
+    if tty of t is theTTY then
+      focus t
+      activate
+      return "ok"
+    end if
+  end repeat
+end tell
+```
+
+#### iTerm2
+
+Windows → tabs → sessions (splits), each session has a `tty`; then `select` the
+window, the tab and the session, and `activate`. Written from iTerm2's scripting
+dictionary and not checked live yet.
+
+#### Other terminals
+
+`native` just brings the application to the front (VS Code, Cursor, Zed, WezTerm,
+kitty…). With no bundle id but a tty, every running scriptable terminal is asked for
+it in turn.
 
 ### 3. `new_window` — resume in a new window (fallback)
 
-Only if the agent process is gone and its tab could not be found:
+Only if the agent process is gone and its tab could not be found: `cd '<cwd>' &&
+claude --resume '<session_id>'` in a new window of `terminal_app` (config, default
+`terminal`; also in **Settings…**). The same command opener serves the empty-slot
+button and background sessions:
 
-```applescript
-tell application "Terminal"
-  do script "cd '<cwd>' && claude --resume '<session_id>'"
-  activate
-end tell
-```
+| `terminal_app` | How |
+|---|---|
+| `terminal` | `do script "<command>"` |
+| `ghostty` | `new window with configuration {initial input:"<command>" & linefeed}` — typed into the login shell, so `claude` is on the user's PATH (`command` would skip the shell's rc files) |
+| `iterm` | `create window with default profile`, then `write text "<command>"` to its current session |
 
 ### Background sessions
 
@@ -278,31 +313,30 @@ A session hosted by Claude Code's daemon has no window of its own. Before the ch
 runs, the daemon looks for a tab that shows it (see `docs/01-architecture.md` §1.4):
 a `claude attach` on its job, or the parked tab it was sent from, and focuses that
 tab with the chain above. If there is none, it opens `claude attach <job>` in a new
-Terminal window instead.
+window of `terminal_app` instead.
 
-### Other terminals
+### More terminals
 
-`TerminalFocus` is meant to be extended. Possible implementations:
+`TerminalApp` in `TerminalFocus.swift` is the extension point. Not done yet:
 
 | Terminal | How |
 |---|---|
-| iTerm2 | the same AppleScript approach, iterating `sessions of t` and matching `tty of s`, then `select` |
 | WezTerm | `wezterm cli activate-pane --pane-id $WEZTERM_PANE` |
 | Kitty | `kitty @ focus-window --match id:$KITTY_WINDOW_ID` (needs `allow_remote_control yes`) |
-| Ghostty, VS Code / Cursor terminals | no scripting: Accessibility API — find the app window whose `AXTitle` contains the basename of `cwd`, then `AXRaise` + `activate` (cannot select a tab inside the window) |
+| VS Code / Cursor terminals | `open -b <bundle id> <cwd>` raises the window of that folder (cannot select the terminal inside it) |
 
 ### Empty slot
 
 The button under a dark light starts a **new** agent in the directory from
 `empty_slot_button_launches`, and the agent lands in that same slot: the command is
-`cd <dir> && AGENTLIGHT_PREFER_SLOT=<n> claude`, and the `SessionStart` hook passes
-the preferred slot on to the daemon.
+`cd <dir> && AGENTLIGHT_PREFER_SLOT=<n> claude` in a new window of `terminal_app`,
+and the `SessionStart` hook passes the preferred slot on to the daemon.
 
 ## 5.7. macOS permissions
 
 | Permission | Why | Where |
 |---|---|---|
-| **Automation** → Terminal | focusing a tab by tty via AppleScript — the only one needed | a prompt appears on the first button press; later: System Settings → Privacy & Security → Automation |
+| **Automation** → Terminal, Ghostty, iTerm2 | focusing a tab by tty and opening windows via AppleScript — the only one needed; each terminal is asked for separately | a prompt appears on the first button press of an agent in that terminal; later: System Settings → Privacy & Security → Automation |
 | Accessibility | not needed (only for a future AX fallback) | — |
 | Input Monitoring | **not needed** for a vendor-defined HID device | — |
 

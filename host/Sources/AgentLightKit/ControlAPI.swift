@@ -25,12 +25,13 @@ public struct StatusReport: Codable, Sendable {
     public var slots: [SlotInfo]
     public var overflow: [SessionRecord]
     /// an older daemon doesn't send these fields
-    public var automation: TerminalFocus.Automation?
+    /// TerminalApp.rawValue → permission, for the installed terminals
+    public var automation: [String: TerminalFocus.Automation]?
     /// hidden sessions (Claude Code daemon spare, shell tab) — they get no traffic light
     public var background: [SessionRecord]?
 
     public init(version: String, pid: Int32, device: String, deviceConnected: Bool,
-                slots: [SlotInfo], overflow: [SessionRecord], automation: TerminalFocus.Automation?,
+                slots: [SlotInfo], overflow: [SessionRecord], automation: [String: TerminalFocus.Automation]?,
                 background: [SessionRecord]? = nil) {
         self.version = version
         self.pid = pid

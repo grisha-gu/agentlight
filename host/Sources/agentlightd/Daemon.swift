@@ -271,15 +271,15 @@ final class Daemon {
                 if let term = v.terminal {
                     s.terminal = term
                 } else if let job = v.job {
-                    focuser.attach(job: job, cwd: s.cwd, name: s.projectName, done: done)
+                    focuser.attach(job: job, cwd: s.cwd, name: s.projectName, app: config.terminalApp, done: done)
                     return
                 }
             }
-            focuser.focus(s, order: config.terminalFocusOrder, done: done)
+            focuser.focus(s, order: config.terminalFocusOrder, app: config.terminalApp, done: done)
         case (.press, nil):
             let dir = config.emptySlotButtonLaunches.map { ($0 as NSString).expandingTildeInPath }
                 ?? FileManager.default.homeDirectoryForCurrentUser.path
-            focuser.launch(cwd: dir, slot: slot)
+            focuser.launch(cwd: dir, slot: slot, app: config.terminalApp)
             done("launching claude in \(dir)")
         case (.long, _?):
             apply(allocator.toggleMute(slot: slot))
@@ -378,7 +378,9 @@ final class Daemon {
                 .init(slot: i, light: s.light, muted: s.muted, rebinding: s.rebinding != nil, session: s.session)
             },
             overflow: allocator.overflow,
-            automation: TerminalFocus.automationStatus(),
+            automation: Dictionary(uniqueKeysWithValues: TerminalApp.allCases
+                .filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+                .map { ($0.rawValue, TerminalFocus.automationStatus(for: $0)) }),
             background: allocator.background
         )
     }

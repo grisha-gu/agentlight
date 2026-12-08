@@ -43,4 +43,5 @@
 "Choose" = "Выбрать";
 "Use the folder of a current agent" = "Взять папку одного из текущих агентов";
 "Where to start a new agent from an empty traffic light's button" = "Где запускать нового агента по кнопке пустого светофора";
-"The button under an empty traffic light opens a Terminal window and runs `claude` in this folder." = "Кнопка под пустым светофором открывает окно Terminal и запускает в этой папке `claude`.";
+"The button under an empty traffic light opens a window of this terminal and runs `claude` in this folder. Background sessions without a tab open there too." = "Кнопка под пустым светофором открывает окно этого терминала и запускает в этой папке `claude`. Там же открываются фоновые сессии, у которых нет вкладки.";
+"Terminal" = "Терминал";
