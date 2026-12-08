@@ -27,8 +27,17 @@ public enum TerminalCapture {
             tmuxSocket: env["TMUX"].map { String($0.split(separator: ",").first ?? "") },
             weztermPane: env["WEZTERM_PANE"],
             kittyWindowId: env["KITTY_WINDOW_ID"],
+            rexBlock: env["REX_BLOCK"],
+            rexServer: env["REX_SERVER"],
             tty: tty
         )
+    }
+
+    /// The Rex block of a live agent from its own environment — for sessions whose SessionStart
+    /// came before Rex support (the hook stores it, but only on SessionStart).
+    public static func rexRef(of pid: Int32, tty: String?) -> TerminalRef? {
+        guard let env = environment(of: pid), env["REX_BLOCK"] != nil else { return nil }
+        return terminalRef(environment: env, tty: tty)
     }
 
     static func controllingTTY() -> String? {

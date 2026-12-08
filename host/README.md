@@ -69,7 +69,7 @@ macOS permissions are bound to the signature and the bundle id
 `agentlight doctor` shows the permission state.
 
 * On the first focus button press macOS asks "AgentLight wants to control Terminal"
-  (or Ghostty, iTerm2 — each terminal is asked for separately) → **Allow**. If it was
+  (or Ghostty, iTerm2, Rex — each terminal is asked for separately) → **Allow**. If it was
   denied: System Settings → Privacy & Security → Automation → AgentLight → the terminal.
 * A self-signed "AgentLight Dev" certificate (for your own Mac only): Keychain Access →
   Certificate Assistant → Create a Certificate, type "Code Signing".

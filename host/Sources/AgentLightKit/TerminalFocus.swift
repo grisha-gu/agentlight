@@ -1,15 +1,16 @@
 import CoreServices
 import Foundation
 
-/// A terminal application AgentLight can script: find the agent's tab by tty, open a new window.
+/// A terminal application AgentLight can script: find the agent's tab, open a new window.
 public enum TerminalApp: String, Codable, CaseIterable, Sendable {
-    case terminal, ghostty, iterm
+    case terminal, ghostty, iterm, rex
 
     public var bundleId: String {
         switch self {
         case .terminal: "com.apple.Terminal"
         case .ghostty: "com.mitchellh.ghostty"
         case .iterm: "com.googlecode.iterm2"
+        case .rex: "com.superlogical.rex"
         }
     }
 
@@ -18,6 +19,7 @@ public enum TerminalApp: String, Codable, CaseIterable, Sendable {
         case .terminal: "Terminal"
         case .ghostty: "Ghostty"
         case .iterm: "iTerm2"
+        case .rex: "Rex"
         }
     }
 
@@ -28,16 +30,19 @@ public enum TerminalApp: String, Codable, CaseIterable, Sendable {
         case "Apple_Terminal": return .terminal
         case "ghostty": return .ghostty
         case "iTerm.app": return .iterm
+        case "rex": return .rex
         default: return nil
         }
     }
 
-    /// argv: tty → "ok" or "notfound"
-    public var focusScript: String {
+    /// argv: tty → "ok" or "notfound". Nil for Rex: its tabs live in its server, which knows no ttys —
+    /// Rex finds the agent by `REX_BLOCK` instead (Step.rex).
+    public var focusScript: String? {
         switch self {
         case .terminal: TerminalFocus.terminalTabScript
         case .ghostty: TerminalFocus.ghosttyFocusScript
         case .iterm: TerminalFocus.itermFocusScript
+        case .rex: nil
         }
     }
 
@@ -47,6 +52,7 @@ public enum TerminalApp: String, Codable, CaseIterable, Sendable {
         case .terminal: TerminalFocus.terminalRunScript
         case .ghostty: TerminalFocus.ghosttyRunScript
         case .iterm: TerminalFocus.itermRunScript
+        case .rex: TerminalFocus.rexRunScript
         }
     }
 }
@@ -60,6 +66,8 @@ public enum TerminalFocus {
         case tmux(pane: String, socket: String?)
         /// a scriptable terminal: the tab (in Ghostty and iTerm2 also the split) by tty
         case tab(app: TerminalApp, tty: String?)
+        /// a Rex block (split): `rex block focus`, then bring Rex to the front showing its session
+        case rex(block: String, server: String?)
         /// terminal without scripting: just bring the app to the front
         case activateApp(bundleId: String)
         /// the agent is dead and there's no tab — open `claude --resume` in a new window
@@ -76,13 +84,18 @@ public enum TerminalFocus {
             case "tmux":
                 if let pane = t?.tmuxPane { steps.append(.tmux(pane: pane, socket: t?.tmuxSocket)) }
             case "native":
-                if let app = TerminalApp.from(bundleId: t?.appBundleId, termProgram: t?.termProgram) {
+                let app = TerminalApp.from(bundleId: t?.appBundleId, termProgram: t?.termProgram)
+                if app == .rex {
+                    // no block (a hook from before Rex support): at least the app
+                    steps.append(t?.rexBlock.map { .rex(block: $0, server: t?.rexServer) }
+                                 ?? .activateApp(bundleId: TerminalApp.rex.bundleId))
+                } else if let app {
                     steps.append(.tab(app: app, tty: t?.tty))
                 } else if let bundleId = t?.appBundleId {
                     steps.append(.activateApp(bundleId: bundleId))
                 } else if t?.tty != nil {
                     // terminal unknown: ask every running one for the tty
-                    steps += TerminalApp.allCases.map { .tab(app: $0, tty: t?.tty) }
+                    steps += TerminalApp.allCases.filter { $0.focusScript != nil }.map { .tab(app: $0, tty: t?.tty) }
                 }
             case "new_window":
                 // don't spawn a second `--resume` of a live agent — only if the process is definitely dead
@@ -204,6 +217,36 @@ public enum TerminalFocus {
       tell application id "com.googlecode.iterm2"
         set w to (create window with default profile)
         tell current session of w to write text (item 1 of argv)
+        activate
+      end tell
+      return "ok"
+    end run
+    """
+
+    /// Rex 1.0: AppleScript sees sessions only (no windows or blocks) — the block is focused with the
+    /// `rex` CLI first. A session's AppleScript id is "<host>/<server session id>"; `show` brings Rex
+    /// to the front showing it. argv: the server's session id → "ok" or "notfound"
+    public static let rexShowScript = """
+    on run argv
+      set sid to item 1 of argv
+      tell application id "com.superlogical.rex"
+        repeat with s in sessions
+          if (id of s) ends with ("/" & sid) then
+            show s
+            return "ok"
+          end if
+        end repeat
+      end tell
+      return "notfound"
+    end run
+    """
+
+    /// `run command` types the command into a new tab's login shell, like `do script` in Terminal
+    /// (`rex run` would start it without the shell's rc files, and the tab would close when claude exits).
+    public static let rexRunScript = """
+    on run argv
+      tell application id "com.superlogical.rex"
+        run command (item 1 of argv)
         activate
       end tell
       return "ok"

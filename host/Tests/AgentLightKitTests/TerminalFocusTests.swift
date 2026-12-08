@@ -30,6 +30,21 @@ final class TerminalFocusTests: XCTestCase {
         XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.tab(app: .iterm, tty: "/dev/ttys002")])
     }
 
+    /// Rex sets no bundle id and its server knows no ttys: the block from REX_BLOCK.
+    func testRexByBlock() {
+        let s = session(TerminalRef(termProgram: "rex", rexBlock: "block:01a2", rexServer: "unix:///rex.sock", tty: "/dev/ttys002"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true },
+                       [.rex(block: "block:01a2", server: "unix:///rex.sock")])
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order, newWindowApp: .rex) { _ in false },
+                       [.rex(block: "block:01a2", server: "unix:///rex.sock"),
+                        .resume(app: .rex, cwd: "/p/it's", sessionId: "sid")])
+    }
+
+    func testRexWithoutBlockIsJustActivated() {
+        let s = session(TerminalRef(termProgram: "rex", tty: "/dev/ttys002"))
+        XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true }, [.activateApp(bundleId: "com.superlogical.rex")])
+    }
+
     func testTmuxGoesFirstThenTerminalTab() {
         let s = session(TerminalRef(termProgram: "tmux", appBundleId: "com.apple.Terminal", tmuxPane: "%3",
                                     tmuxSocket: "/tmp/tmux-501/default", tty: "/dev/ttys009"))
@@ -52,7 +67,8 @@ final class TerminalFocusTests: XCTestCase {
     func testUnknownTerminalWithTTYAsksEveryApp() {
         let s = session(TerminalRef(tty: "/dev/ttys008"))
         XCTAssertEqual(TerminalFocus.plan(for: s, order: order) { _ in true },
-                       TerminalApp.allCases.map { .tab(app: $0, tty: "/dev/ttys008") })
+                       [.tab(app: .terminal, tty: "/dev/ttys008"), .tab(app: .ghostty, tty: "/dev/ttys008"),
+                        .tab(app: .iterm, tty: "/dev/ttys008")])
     }
 
     func testResumeOnlyWhenAgentIsDead() {
@@ -71,6 +87,7 @@ final class TerminalFocusTests: XCTestCase {
     func testTerminalAppFrom() {
         XCTAssertEqual(TerminalApp.from(bundleId: "com.googlecode.iterm2", termProgram: "tmux"), .iterm)
         XCTAssertEqual(TerminalApp.from(bundleId: nil, termProgram: "Apple_Terminal"), .terminal)
+        XCTAssertEqual(TerminalApp.from(bundleId: nil, termProgram: "rex"), .rex)
         XCTAssertNil(TerminalApp.from(bundleId: "dev.zed.Zed", termProgram: "zed"))
         XCTAssertNil(TerminalApp.from(bundleId: nil, termProgram: "WezTerm"))
     }

@@ -267,6 +267,9 @@ final class Daemon {
             // is looked up at press time (`claude attach` to it, or the tab that sent it to the background);
             // if there's none — open a new one with `claude attach`
             if let pid = s.claudePid, TerminalCapture.isAlive(pid) {
+                if s.terminal?.rexBlock == nil, let rex = TerminalCapture.rexRef(of: pid, tty: s.terminal?.tty) {
+                    s.terminal = rex
+                }
                 let v = ClaudeSessions.viewer(of: pid)
                 if let term = v.terminal {
                     s.terminal = term
@@ -357,7 +360,16 @@ final class Daemon {
     private func route(_ req: HTTPRequest, _ reply: @escaping (HTTPResponse) -> Void) {
         switch (req.method, req.path) {
         case ("GET", "/status"):
-            reply(.json(status()))
+            var report = status()
+            // AEDeterminePermissionToAutomateTarget waits while that app's TCC prompt is on screen
+            // (a first button press) — not on main, where hooks and the menu bar are served
+            DispatchQueue.global(qos: .userInitiated).async {
+                let automation = Self.automationStatuses()
+                DispatchQueue.main.async {
+                    report.automation = automation
+                    reply(.json(report))
+                }
+            }
         case ("POST", "/control"):
             guard let c = try? JSONDecoder().decode(ControlRequest.self, from: req.body) else {
                 return reply(HTTPResponse(status: 400))
@@ -378,11 +390,16 @@ final class Daemon {
                 .init(slot: i, light: s.light, muted: s.muted, rebinding: s.rebinding != nil, session: s.session)
             },
             overflow: allocator.overflow,
-            automation: Dictionary(uniqueKeysWithValues: TerminalApp.allCases
-                .filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
-                .map { ($0.rawValue, TerminalFocus.automationStatus(for: $0)) }),
+            automation: nil,
             background: allocator.background
         )
+    }
+
+    /// Automation permission for the installed terminals. Can block for as long as a TCC prompt is up.
+    private static func automationStatuses() -> [String: TerminalFocus.Automation] {
+        Dictionary(uniqueKeysWithValues: TerminalApp.allCases
+            .filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+            .map { ($0.rawValue, TerminalFocus.automationStatus(for: $0)) })
     }
 
     private func control(_ c: ControlRequest, reply: @escaping (ControlReply) -> Void) {

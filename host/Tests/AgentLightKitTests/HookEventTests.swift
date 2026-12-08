@@ -48,6 +48,15 @@ final class HookEventTests: XCTestCase {
         XCTAssertEqual(end.reason, "clear")
     }
 
+    func testCapturesRexBlock() throws {
+        let ref = TerminalCapture.terminalRef(environment: ["TERM_PROGRAM": "rex", "REX_BLOCK": "block:01a2",
+                                                            "REX_SERVER": "unix:///rex.sock"], tty: nil)
+        XCTAssertEqual(ref.rexBlock, "block:01a2")
+        let json = try JSONEncoder().encode(ref)
+        XCTAssertEqual(try JSONDecoder().decode(TerminalRef.self, from: json), ref)
+        XCTAssertTrue(String(decoding: json, as: UTF8.self).contains(#""rex_block":"block:01a2""#))
+    }
+
     func testTransitions() {
         func t(_ name: String, notification: String? = nil, reason: String? = nil) -> Transition {
             var e = HookEvent(name: name, sessionId: "s")

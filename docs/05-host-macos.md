@@ -194,6 +194,8 @@ struct TerminalRef: Codable {
     var tmuxSocket: String?     // from TMUX
     var weztermPane: String?    // WEZTERM_PANE
     var kittyWindowId: String?  // KITTY_WINDOW_ID
+    var rexBlock: String?       // REX_BLOCK ("block:01a2…") — Rex's split
+    var rexServer: String?      // REX_SERVER — the Rex server holding it
     var tty: String?            // ttyname(open("/dev/tty")) → "/dev/ttys004"
 }
 // plus the claude process PID: getppid(), then up the process tree
@@ -230,9 +232,10 @@ tmux select-pane  -t "$TMUX_PANE"
 The terminal comes from `__CFBundleIdentifier` (it survives tmux), else from
 `TERM_PROGRAM`. Terminal.app, Ghostty and iTerm2 are scriptable and can find a tab by
 tty, so the button focuses the exact tab (in Ghostty and iTerm2 also the split), not
-just the window. If the terminal isn't running, the step is skipped: osascript would
-launch it just to search it. If its scripting refuses (no Automation permission,
-Ghostty's `macos-applescript = false`), the terminal is only brought to the front.
+just the window. Rex is found by its block instead (see below). If the terminal isn't
+running, the step is skipped: osascript would launch it just to search it. If its
+scripting refuses (no Automation permission, Ghostty's `macos-applescript = false`),
+the terminal is only brought to the front.
 
 #### Terminal.app
 
@@ -288,11 +291,37 @@ Windows → tabs → sessions (splits), each session has a `tty`; then `select` 
 window, the tab and the session, and `activate`. Written from iTerm2's scripting
 dictionary and not checked live yet.
 
+#### Rex (1.0+)
+
+Rex is a multiplexer: its server holds the terminals, sessions contain windows (tabs),
+windows contain blocks (splits), and the app is only a client that keeps **its own**
+selected tab. AppleScript sees sessions only, and nothing there knows a tty. So the
+hook stores `REX_BLOCK` and `REX_SERVER` (for sessions started earlier the daemon reads
+them from the live `claude` process's environment at press time), and the button does:
+
+1. `rex block inspect <block> --json` → the block's `session_id` and `window_id`
+   (exit code 3: the block is gone — the tab was closed, go on to `new_window`);
+2. `rex block focus <block>` — focuses the split in the server (the app's tab does
+   **not** follow it, checked 2026-12-08);
+3. `rex -C <Rex.app client> do session.select session_id=… window_id=…` — the app's
+   own action switches its tab; the client is the `kind: app` entry of
+   `rex client ls --json` attached to that session. Then Rex is brought to the front.
+
+Rex.app accepts actions from outside only with **Remote Control** on (Rex → Settings →
+General). Without it, step 3 fails, a warning goes to the log, and the button falls
+back to AppleScript `show` of the session (its AppleScript id is `<host>/<session id>`):
+Rex comes to the front with that session, but on whichever tab it last showed.
+
+Every call runs with `--autostart=false`, so a button never starts a Rex server. The
+`rex` CLI is taken from the running server
+(`~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/…`),
+else from inside Rex.app.
+
 #### Other terminals
 
 `native` just brings the application to the front (VS Code, Cursor, Zed, WezTerm,
-kitty…). With no bundle id but a tty, every running scriptable terminal is asked for
-it in turn.
+kitty…). With no bundle id but a tty, every running terminal that can search by tty
+is asked for it in turn.
 
 ### 3. `new_window` — resume in a new window (fallback)
 
@@ -306,6 +335,7 @@ button and background sessions:
 | `terminal` | `do script "<command>"` |
 | `ghostty` | `new window with configuration {initial input:"<command>" & linefeed}` — typed into the login shell, so `claude` is on the user's PATH (`command` would skip the shell's rc files) |
 | `iterm` | `create window with default profile`, then `write text "<command>"` to its current session |
+| `rex` | `run command "<command>"` — a new tab in the session Rex shows, typed into the login shell; the tab stays open after `claude` exits |
 
 ### Background sessions
 
@@ -336,7 +366,7 @@ and the `SessionStart` hook passes the preferred slot on to the daemon.
 
 | Permission | Why | Where |
 |---|---|---|
-| **Automation** → Terminal, Ghostty, iTerm2 | focusing a tab by tty and opening windows via AppleScript — the only one needed; each terminal is asked for separately | a prompt appears on the first button press of an agent in that terminal; later: System Settings → Privacy & Security → Automation |
+| **Automation** → Terminal, Ghostty, iTerm2, Rex | focusing a tab by tty (Rex: showing the session) and opening windows via AppleScript — the only one needed; each terminal is asked for separately | a prompt appears on the first button press of an agent in that terminal; later: System Settings → Privacy & Security → Automation |
 | Accessibility | not needed (only for a future AX fallback) | — |
 | Input Monitoring | **not needed** for a vendor-defined HID device | — |
 

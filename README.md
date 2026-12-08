@@ -80,14 +80,16 @@ To build the device, start with [docs/06-assembly.md](docs/06-assembly.md).
 
 ## Supported terminals
 
-The button finds the agent by its tty, so it brings the exact tab (and split) to the
-front, not just the terminal app. tmux works on top of any of them.
+The button finds the agent by its tty (in Rex, by its block), so it brings the exact
+tab (and split) to the front, not just the terminal app. tmux works on top of any of
+them.
 
 | Terminal | Focus from a button | New windows |
 |---|---|---|
 | Terminal.app | the agent's tab | ✓ |
 | [Ghostty](https://ghostty.org) 1.3+ | the agent's tab and split | ✓ |
 | [iTerm2](https://iterm2.com) | the agent's tab and split | ✓ |
+| [Rex](https://www.superlogical.com/rex) 1.0+ | the agent's tab and split (needs Remote Control on in Rex's settings) | ✓ |
 | others (VS Code, Cursor, Zed, WezTerm, kitty…) | the app is brought to the front | — |
 
 New windows are where the button of an empty light starts a new agent, and where a

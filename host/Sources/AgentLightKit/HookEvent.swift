@@ -84,11 +84,15 @@ public struct TerminalRef: Codable, Equatable, Sendable {
     public var tmuxSocket: String?
     public var weztermPane: String?
     public var kittyWindowId: String?
+    /// REX_BLOCK — the Rex block (split) the agent runs in
+    public var rexBlock: String?
+    /// REX_SERVER — the Rex server holding that block
+    public var rexServer: String?
     public var tty: String?
 
     public init(termProgram: String? = nil, appBundleId: String? = nil, itermSessionId: String? = nil, tmuxPane: String? = nil,
                 tmuxSocket: String? = nil, weztermPane: String? = nil, kittyWindowId: String? = nil,
-                tty: String? = nil) {
+                rexBlock: String? = nil, rexServer: String? = nil, tty: String? = nil) {
         self.termProgram = termProgram
         self.appBundleId = appBundleId
         self.itermSessionId = itermSessionId
@@ -96,6 +100,8 @@ public struct TerminalRef: Codable, Equatable, Sendable {
         self.tmuxSocket = tmuxSocket
         self.weztermPane = weztermPane
         self.kittyWindowId = kittyWindowId
+        self.rexBlock = rexBlock
+        self.rexServer = rexServer
         self.tty = tty
     }
 
@@ -107,6 +113,8 @@ public struct TerminalRef: Codable, Equatable, Sendable {
         case tmuxSocket = "tmux_socket"
         case weztermPane = "wezterm_pane"
         case kittyWindowId = "kitty_window_id"
+        case rexBlock = "rex_block"
+        case rexServer = "rex_server"
         case tty
     }
 }

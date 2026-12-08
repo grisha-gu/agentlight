@@ -224,7 +224,7 @@ shows black icons, `plain` never does, `plates` always does.
 
 `terminal_app` is where new windows open (also in **Settings…**): an agent from an
 empty slot's button, `claude attach` for a background session without a tab, and
-`claude --resume` for a dead agent. `terminal` (default), `ghostty` or `iterm`. Focusing
+`claude --resume` for a dead agent. `terminal` (default), `ghostty`, `iterm` or `rex`. Focusing
 an existing agent always uses the terminal it runs in
 ([§5.6](05-host-macos.md#56-focusing-the-window-on-a-button-press)).
 
